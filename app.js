@@ -10,13 +10,26 @@ const SEEN_MAX = 2000;
 const SAVED_KEY = 'di-saved-v1';
 const DENSITY_KEY = 'di-density';
 const PROVIDER_DEFAULT_KEY = 'di-provider-default';
-const PROVIDER_DEFAULT_VERSION = 'groq-1';
+const PROVIDER_DEFAULT_VERSION = 'groq-2';
 const WIDE = matchMedia('(min-width: 900px)');
 
 const TOPICS = [
     'dramatic shadow portrait', 'minimalist architecture', 'vintage everyday objects',
     'black and white street', 'expressive hands', 'botanical macro', 'weathered textures',
     'dynamic animal pose', 'glass and reflection', 'pencil sketch'
+];
+
+const STARTERS = [
+    { label: 'A leaf falling from a tree', prompt: 'Describe step by step how to sketch a leaf falling from a tree' },
+    { label: 'Breaking news', prompt: 'Write a breaking news headline about a cat who learned to code' },
+    { label: 'Tell me a joke', prompt: 'Tell me a short joke about artists' },
+    { label: 'Solve a quadratic', prompt: 'Solve 2x^2 - 3x - 5 = 0 step by step, using LaTeX for the maths' },
+    { label: '10-minute pencil exercise', prompt: 'Give me a 10-minute pencil exercise for today' },
+    { label: 'Explain a derivative', prompt: 'Explain what a derivative is with one simple example, using LaTeX for the maths' },
+    { label: 'Composition basics', prompt: 'Give me 5 composition rules artists use, with one sentence each' },
+    { label: 'Shade a sphere', prompt: 'Explain how to shade a sphere with pencil so it looks three-dimensional' },
+    { label: 'Color theory', prompt: 'Explain the color wheel and complementary colors in simple terms' },
+    { label: 'One-point perspective', prompt: 'Explain one-point perspective with a simple step-by-step guide' }
 ];
 
 const PAGE_TITLES = {
@@ -70,10 +83,10 @@ const $ = id => document.getElementById(id);
 
 const dom = {
     form: $('chat-form'), input: $('user-input'), sendBtn: $('send-btn'), micBtn: $('mic-btn'),
-    messages: $('messages'), welcome: $('welcome'), welcomeSub: $('welcome-sub'), chatArea: $('chat-area'),
-    historyList: $('history-list'), chatSearch: $('chat-search'), chatTitle: $('chat-title'),
-    modelName: $('model-name'), exportChat: $('export-chat'), deleteChat: $('delete-chat'),
-    editBanner: $('edit-banner'), cancelEdit: $('cancel-edit'),
+    messages: $('messages'), welcome: $('welcome'), welcomeSub: $('welcome-sub'), starters: $('starters'),
+    chatArea: $('chat-area'), historyList: $('history-list'), chatSearch: $('chat-search'),
+    chatTitle: $('chat-title'), modelName: $('model-name'), exportChat: $('export-chat'),
+    deleteChat: $('delete-chat'), editBanner: $('edit-banner'), cancelEdit: $('cancel-edit'),
     modal: $('settings-modal'), groqKey: $('s-groq-key'), toggleKey: $('s-toggle-key'),
     groqModel: $('s-groq-model'), reasoningField: $('reasoning-field'),
     temp: $('s-temp'), tempVal: $('s-temp-val'), rate: $('s-speech-rate'), rateVal: $('s-speech-val'),
@@ -99,6 +112,7 @@ let baseText = '';
 let speakingButton = null;
 let voicePick = null;
 let searchQuery = '';
+let currentStarters = [];
 let density = localStorage.getItem(DENSITY_KEY) === 'large' ? 'large' : 'small';
 
 const seen = new Set(readJSON(SEEN_KEY, []));
@@ -488,24 +502,50 @@ function stepViewer(delta) {
 }
 
 // =====================================
-// MARKDOWN AND MATH FORMATTER
+// MARKDOWN, MATH AND VIDEO FORMATTER
 // =====================================
 const IMAGE_LINE = /^!\[([^\]]*)\]\((https?:\/\/[^\s)"]+)\)$/;
+const BARE_URL_LINE = /^https:\/\/\S+$/;
 const TABLE_SEPARATOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
 // $$display$$ or $inline$; a closing $ followed by a digit is not treated as maths, so prices are safe
 const MATH_RE = /\$\$(.+?)\$\$|\$([^\s$][^$\n]*?)\$(?!\d)/g;
+
+const YOUTUBE_RE = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/;
+const VIMEO_RE = /vimeo\.com\/(?:video\/)?(\d+)/;
+const VIDEO_FILE_RE = /\.(mp4|webm|ogg|mov)(\?\S*)?$/i;
 
 function escapeText(s) {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function attr(s) {
-    return s.replace(/"/g, '&quot;');
+    return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 }
 
 function imageFigure(alt, url) {
     const label = alt.trim() || 'Image';
-    return `<figure class="reply-figure"><img class="reply-img" src="${attr(url)}" alt="${attr(label)}" loading="lazy" referrerpolicy="no-referrer"><figcaption>${label} <span class="img-tag">external link</span></figcaption></figure>`;
+    return `<figure class="reply-figure"><img class="reply-img" src="${attr(url)}" alt="${attr(label)}" loading="lazy" referrerpolicy="no-referrer"><figcaption>${escapeText(label)} <span class="img-tag">external link</span></figcaption></figure>`;
+}
+
+// Returns embedded player HTML for YouTube, Vimeo or a direct video file, otherwise null
+function videoEmbed(rawUrl, label = '') {
+    const url = rawUrl.trim();
+    if (!/^https:\/\//i.test(url)) return null;
+
+    const caption = label.trim() ? `<figcaption>${escapeText(label.trim())}</figcaption>` : '';
+    const frame = src =>
+        `<figure class="video-figure"><div class="video-embed"><iframe src="${attr(src)}" title="${attr(label.trim() || 'Video')}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${caption}</figure>`;
+
+    let m = url.match(YOUTUBE_RE);
+    if (m) return frame(`https://www.youtube-nocookie.com/embed/${m[1]}`);
+
+    m = url.match(VIMEO_RE);
+    if (m) return frame(`https://player.vimeo.com/video/${m[1]}`);
+
+    if (VIDEO_FILE_RE.test(url)) {
+        return `<figure class="video-figure"><div class="video-embed"><video controls preload="metadata" playsinline src="${attr(url)}"></video></div>${caption}</figure>`;
+    }
+    return null;
 }
 
 function renderMath(expr, display) {
@@ -514,7 +554,19 @@ function renderMath(expr, display) {
             return window.katex.renderToString(expr, { throwOnError: false, displayMode: display });
         } catch (e) { /* fall through to plain text */ }
     }
-    return escapeText(display ? expr : `$${expr}$`);
+    return escapeText(display ? `$$${expr}$$` : `$${expr}$`);
+}
+
+// Converts \( \) and \[ \] to $ and $$, and joins multi-line display maths onto one line.
+// Code blocks are left untouched.
+function normaliseMath(text) {
+    return text.split(/(```[\s\S]*?```)/).map((part, i) => {
+        if (i % 2 === 1) return part;
+        return part
+            .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m.replace(/\s*\n\s*/g, ' ')}$$`)
+            .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$${m.replace(/\s*\n\s*/g, ' ')}$`)
+            .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => `$$${m.replace(/\s*\n\s*/g, ' ')}$$`);
+    }).join('');
 }
 
 function inlineMarkdown(text) {
@@ -535,7 +587,7 @@ function inlineMarkdown(text) {
     out = escapeText(out);
     out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)"]+)\)/g, (_, alt, url) => hold(imageFigure(alt, url)));
     out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"]+)\)/g, (_, label, url) =>
-        hold(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`));
+        hold(`<a href="${attr(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`));
 
     out = out
         .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
@@ -583,11 +635,12 @@ function codeBlock(code, lang) {
 
 function isBlockStart(t) {
     return /^```/.test(t) || /^#{1,6}\s/.test(t) || /^>/.test(t) || /^[-*•+]\s+/.test(t) ||
-        /^\d+[.)]\s+/.test(t) || /^([-*_])(\s*\1){2,}$/.test(t) || IMAGE_LINE.test(t) || t.includes('|');
+        /^\d+[.)]\s+/.test(t) || /^([-*_])(\s*\1){2,}$/.test(t) || IMAGE_LINE.test(t) ||
+        /^\$\$.+\$\$$/.test(t) || t.includes('|');
 }
 
-function formatReply(text) {
-    const lines = text.replace(/\r/g, '').split('\n');
+function formatReply(raw) {
+    const lines = normaliseMath(raw.replace(/\r/g, '')).split('\n');
     let html = '';
     let i = 0;
 
@@ -609,9 +662,11 @@ function formatReply(text) {
 
         if (!line) { i++; continue; }
 
+        // Image or video written as ![caption](url)
         const img = line.match(IMAGE_LINE);
         if (img) {
-            const figure = imageFigure(escapeText(img[1]), escapeText(img[2]));
+            const video = videoEmbed(img[2], img[1]);
+            const figure = video || imageFigure(img[1], img[2]);
             i++;
             const desc = [];
             while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i].trim())) {
@@ -619,8 +674,18 @@ function formatReply(text) {
                 i++;
             }
             const descHtml = desc.map(d => `<p>${inlineMarkdown(d)}</p>`).join('');
-            html += `<div class="img-row">${figure}${descHtml ? `<div class="img-desc">${descHtml}</div>` : ''}</div>`;
+            html += video ? figure : `<div class="img-row">${figure}${descHtml ? `<div class="img-desc">${descHtml}</div>` : ''}</div>`;
             continue;
+        }
+
+        // A bare video link on its own line plays inline
+        if (BARE_URL_LINE.test(line)) {
+            const video = videoEmbed(line);
+            if (video) {
+                html += video;
+                i++;
+                continue;
+            }
         }
 
         if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && TABLE_SEPARATOR.test(lines[i + 1].trim())) {
@@ -646,6 +711,13 @@ function formatReply(text) {
             const level = heading[1].length;
             const tag = level <= 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
             html += `<${tag}>${inlineMarkdown(heading[2])}</${tag}>`;
+            i++;
+            continue;
+        }
+
+        // A display equation on its own line gets its own block
+        if (/^\$\$.+\$\$$/.test(line)) {
+            html += `<div class="math-block">${inlineMarkdown(line)}</div>`;
             i++;
             continue;
         }
@@ -745,14 +817,6 @@ function buildNav() {
     });
 }
 
-// Moves the search form and topic chips into one block that sticks to the top
-function buildStickyHead() {
-    const inner = document.querySelector('#page-home .page-inner');
-    const head = el('div', 'sticky-head');
-    inner.insertBefore(head, $('search-form'));
-    head.append($('search-form'), $('chips'));
-}
-
 // =====================================
 // CHAT RENDERING
 // =====================================
@@ -772,6 +836,20 @@ function scrollToBottom(force = false) {
 function autoResize() {
     dom.input.style.height = 'auto';
     dom.input.style.height = dom.input.scrollHeight + 'px';
+}
+
+function pickStarters() {
+    currentStarters = shuffle(STARTERS).slice(0, 5);
+}
+
+function renderStarters() {
+    dom.starters.innerHTML = '';
+    currentStarters.forEach(s => {
+        const b = el('button', 'chip', s.label);
+        b.type = 'button';
+        b.addEventListener('click', () => handleSubmit(s.prompt));
+        dom.starters.append(b);
+    });
 }
 
 function setBusy(busy) {
@@ -879,6 +957,7 @@ function renderMessages() {
     const list = chat ? chat.messages : [];
     dom.messages.innerHTML = '';
     dom.welcome.hidden = list.length > 0;
+    if (!list.length) renderStarters();
     list.forEach((m, i) => dom.messages.append(m.role === 'user' ? userTurn(m, i) : assistantTurn(m, i, list)));
     updateHeader();
     scrollToBottom(true);
@@ -927,6 +1006,7 @@ function showDraft() {
     dom.editBanner.hidden = true;
     dom.input.value = '';
     autoResize();
+    pickStarters();
     renderMessages();
     renderHistory();
 }
@@ -1026,7 +1106,8 @@ function buildSystemPrompt(s) {
         'Write all maths in LaTeX: inline as $x^2$ and display on its own line as $$...$$. ' +
         'To show an image, write the Markdown image link on its own line, and write the description ' +
         'on the line directly below it with no blank line between them, so the text sits beside the image. ' +
-        'Only use image links that start with https://.';
+        'To show a video, put its link on its own line (YouTube, Vimeo, or a direct .mp4 or .webm link). ' +
+        'Only use image and video links that start with https://.';
 
     return [s.systemPrompt.trim(), STYLE_PROMPTS[s.style] || '', formatting].filter(Boolean).join('\n\n');
 }
@@ -1286,7 +1367,9 @@ function speakableMath(s) {
 }
 
 function plainText(md) {
-    return speakableMath(md.replace(/```[\s\S]*?```/g, ' '))
+    return speakableMath(normaliseMath(md).replace(/```[\s\S]*?```/g, ' '))
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+        .replace(/https?:\/\/\S+/g, ' ')
         .replace(/[*_`#>]/g, '')
         .replace(/\s+/g, ' ')
         .trim();
@@ -1593,9 +1676,6 @@ function bindEvents() {
     });
     dom.exportChat.addEventListener('click', exportCurrentChat);
     dom.deleteChat.addEventListener('click', () => { if (activeChatId) deleteChat(activeChatId); });
-    document.querySelectorAll('[data-starter]').forEach(b =>
-        b.addEventListener('click', () => handleSubmit(b.dataset.starter))
-    );
 
     dom.form.addEventListener('submit', e => {
         e.preventDefault();
@@ -1668,7 +1748,7 @@ function init() {
     setupMic();
     bindEvents();
     purgeOldCache();
-    buildStickyHead();
+    pickStarters();
 
     if ('speechSynthesis' in window) {
         voicePick = pickVoice();
