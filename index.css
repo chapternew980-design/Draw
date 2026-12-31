@@ -8,7 +8,7 @@ button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* SHELL AND SIDEBARS */
-.shell{display:flex;height:100vh;height:100dvh;overflow:hidden}
+.shell{display:flex;height:100vh;height:100dvh;overflow:hidden} 
 .sidebar{width:260px;flex:0 0 260px;height:100vh;height:100dvh;background:var(--side);border-right:var(--border);padding:16px 10px;display:flex;flex-direction:column;gap:12px;overflow:hidden;transition:width .25s,padding .25s,flex-basis .25s}
 .sidebar.collapsed{width:0;flex-basis:0;padding:16px 0;border-right:none}
 .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 6px}
