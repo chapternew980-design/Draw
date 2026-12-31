@@ -13,6 +13,12 @@ const DENSITY_KEY = 'di-density';
 const PROVIDER_DEFAULT_KEY = 'di-provider-default';
 const PROVIDER_DEFAULT_VERSION = 'groq-2';
 const WIDE = matchMedia('(min-width: 900px)');
+const IS_PHONE = matchMedia('(hover: none) and (pointer: coarse)').matches ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+const KATEX_CSS = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';
+const KATEX_JS = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';
+const EMOJI_RE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f\u20e3]/gu;
 
 const TOPICS = [
     'expressive hands', 'dramatic shadow portrait', 'botanical macro',
@@ -29,29 +35,7 @@ const STARTERS = [
     { label: 'Light and shadow', prompt: 'How do I identify the light source in a reference photo and map the values from light to shadow?' },
     { label: 'Draw from a photo', prompt: 'What is a good process for turning a reference photo into a finished pencil drawing?' },
     { label: 'Gesture drawing', prompt: 'How do I practise quick gesture drawing of a moving figure or animal?' },
-    { label: 'Colour mixing', prompt: 'How do I mix realistic skin tones with watercolour or gouache?' },
-
-    // Mathematics
-    { label: 'Solve an equation', prompt: 'Give me an interesting algebraic equation to solve and explain every step after I attempt it.' },
-    { label: 'Explore square roots', prompt: 'Explain square roots, cube roots, and radical expressions, including how to simplify and manipulate them.' },
-    { label: 'Understand functions', prompt: 'Teach me how mathematical functions work using equations, tables, graphs, and real-world examples.' },
-    { label: 'Explore probability', prompt: 'Teach me probability through interesting experiments involving coins, dice, and different possible outcomes.' },
-    { label: 'Geometry challenge', prompt: 'Give me a geometry problem that requires logical reasoning and guide me through its solution.' },
-    { label: 'Understand derivatives', prompt: 'Explain derivatives from the concept of rate of change, using graphs and worked mathematical examples.' },
-    { label: 'Matrices and vectors', prompt: 'Explain vectors and matrices, including how matrix multiplication transforms vectors.' },
-    { label: 'Mathematical reasoning', prompt: 'Give me a challenging mathematical problem that tests reasoning rather than memorisation.' },
-
-    // Science / General Knowledge
-    { label: 'Why does this happen?', prompt: 'Choose an interesting everyday phenomenon and explain the science behind why it happens.' },
-    { label: 'Explore water', prompt: 'Explain water from multiple scientific perspectives, including chemistry, physics, biology, and environmental science.' },
-    { label: 'Inside the atom', prompt: 'Explore atomic structure and explain how atoms form the materials and substances around us.' },
-    { label: 'How does electricity work?', prompt: 'Explain electricity from electric charges to circuits, voltage, current, and resistance.' },
-    { label: 'Explore the human brain', prompt: 'Explain how the human brain processes information, forms memories, and controls behaviour.' },
-    { label: 'The science of plants', prompt: 'Explore how plants grow, obtain nutrients, perform photosynthesis, and interact with their environment.' },
-    { label: 'Understand the universe', prompt: 'Explore the universe, including stars, galaxies, planets, gravity, and the origins of the cosmos.' },
-    { label: 'Science behind technology', prompt: 'Choose a modern technology and explain the scientific principles that make it work.' },
-    { label: 'Challenge my knowledge', prompt: 'Give me an interesting general knowledge question that requires reasoning, then explain the answer.' },
-    { label: 'Connect different sciences', prompt: 'Choose one phenomenon and explain how mathematics, physics, chemistry, and biology help us understand it.' }
+    { label: 'Colour mixing', prompt: 'How do I mix realistic skin tones with watercolour or gouache?' }
 ];
 
 const PAGE_TITLES = {
@@ -136,6 +120,7 @@ let voicePick = null;
 let searchQuery = '';
 let currentStarters = [];
 let density = localStorage.getItem(DENSITY_KEY) === 'large' ? 'large' : 'small';
+let katexState = 'idle'; // idle | loading | ready | failed
 
 const seen = new Set(readJSON(SEEN_KEY, []));
 const feed = { queue: [] };
@@ -554,6 +539,8 @@ const BARE_URL_LINE = /^https:\/\/\S+$/;
 const TABLE_SEPARATOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
 // $$display$$ or $inline$; a closing $ followed by a digit is not treated as maths, so prices are safe
 const MATH_RE = /\$\$(.+?)\$\$|\$([^\s$][^$\n]*?)\$(?!\d)/g;
+// LaTeX display environments that should be treated as a single display block
+const MATH_ENV_RE = /\\begin\{(equation\*?|align\*?|aligned|gather\*?|multline\*?|displaymath)\}([\s\S]+?)\\end\{\1\}/g;
 
 const YOUTUBE_RE = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/;
 const VIMEO_RE = /vimeo\.com\/(?:video\/)?(\d+)/;
@@ -577,40 +564,87 @@ function videoEmbed(rawUrl, label = '') {
     const url = rawUrl.trim();
     if (!/^https:\/\//i.test(url)) return null;
 
-    const caption = label.trim() ? `<figcaption>${escapeText(label.trim())}</figcaption>` : '';
-    const frame = src =>
-        `<figure class="video-figure"><div class="video-embed"><iframe src="${attr(src)}" title="${attr(label.trim() || 'Video')}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${caption}</figure>`;
+    const title = label.trim() || 'Video';
+    const caption = label.trim() ? escapeText(label.trim()) : '';
+
+    const frame = (src, openUrl) => {
+        const open = openUrl
+            ? ` <a class="video-open" href="${attr(openUrl)}" target="_blank" rel="noopener noreferrer">Open on YouTube</a>`
+            : '';
+        const cap = caption || open ? `<figcaption>${caption}${open}</figcaption>` : '';
+        return `<figure class="video-figure"><div class="video-embed"><iframe src="${attr(src)}" title="${attr(title)}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${cap}</figure>`;
+    };
+
+    // Passing the page origin stops YouTube from returning "video not available" inside embeds
+    const origin = /^https?:$/.test(location.protocol)
+        ? `&origin=${encodeURIComponent(location.origin)}`
+        : '';
 
     let m = url.match(YOUTUBE_RE);
-    if (m) return frame(`https://www.youtube-nocookie.com/embed/${m[1]}`);
+    if (m) {
+        const id = m[1];
+        return frame(
+            `https://www.youtube.com/embed/${id}?rel=0&playsinline=1${origin}`,
+            `https://www.youtube.com/watch?v=${id}`
+        );
+    }
 
     m = url.match(VIMEO_RE);
-    if (m) return frame(`https://player.vimeo.com/video/${m[1]}`);
+    if (m) return frame(`https://player.vimeo.com/video/${m[1]}`, url);
 
     if (VIDEO_FILE_RE.test(url)) {
-        return `<figure class="video-figure"><div class="video-embed"><video controls preload="metadata" playsinline src="${attr(url)}"></video></div>${caption}</figure>`;
+        const cap = caption ? `<figcaption>${caption}</figcaption>` : '';
+        return `<figure class="video-figure"><div class="video-embed"><video controls preload="metadata" playsinline src="${attr(url)}"></video></div>${cap}</figure>`;
     }
     return null;
+}
+
+// Loads KaTeX on first use, then re-renders the chat so the maths appears
+function loadKatex() {
+    if (katexState !== 'idle') return;
+    katexState = 'loading';
+
+    const css = el('link');
+    css.rel = 'stylesheet';
+    css.href = KATEX_CSS;
+    document.head.append(css);
+
+    const js = el('script');
+    js.src = KATEX_JS;
+    js.onload = () => {
+        katexState = 'ready';
+        if (!isBusy() && !$('chat').hidden) renderMessages();
+    };
+    js.onerror = () => { katexState = 'failed'; };
+    document.head.append(js);
 }
 
 function renderMath(expr, display) {
     if (window.katex) {
         try {
-            return window.katex.renderToString(expr, { throwOnError: false, displayMode: display });
+            return window.katex.renderToString(expr, {
+                throwOnError: false,
+                displayMode: display,
+                strict: 'ignore',
+                trust: false
+            });
         } catch (e) { /* fall through to plain text */ }
+    } else if (katexState === 'idle') {
+        loadKatex();
     }
     return escapeText(display ? `$$${expr}$$` : `$${expr}$`);
 }
 
-// Converts \( \) and \[ \] to $ and $$, and joins multi-line display maths onto one line.
-// Code blocks are left untouched.
+// Converts \( \) and \[ \] to $ and $$, wraps LaTeX environments as display maths,
+// and joins multi-line display maths onto one line. Code blocks are left untouched.
 function normaliseMath(text) {
     return text.split(/(```[\s\S]*?```)/).map((part, i) => {
         if (i % 2 === 1) return part;
         return part
-            .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m.replace(/\s*\n\s*/g, ' ')}$$`)
-            .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$${m.replace(/\s*\n\s*/g, ' ')}$`)
-            .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => `$$${m.replace(/\s*\n\s*/g, ' ')}$$`);
+            .replace(MATH_ENV_RE, (_, env, m) => `$$\\begin{${env}}${m.replace(/\s*\n\s*/g, ' ').trim()}\\end{${env}}$$`)
+            .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m.replace(/\s*\n\s*/g, ' ').trim()}$$`)
+            .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$${m.replace(/\s*\n\s*/g, ' ').trim()}$`)
+            .replace(/\$\$([\s\S]+?)\$\$/g, (_, m) => `$$${m.replace(/\s*\n\s*/g, ' ').trim()}$$`);
     }).join('');
 }
 
@@ -1144,17 +1178,25 @@ function handleSubmit(text) {
 // =====================================
 // AI REQUESTS
 // =====================================
-function buildSystemPrompt(s) {
-    const formatting =
-        'Format replies with Markdown when it helps: fenced code blocks labelled with the language, ' +
-        'tables for comparisons, numbered lists for steps, and headings for long answers. ' +
-        'Write all maths in LaTeX: inline as $x^2$ and display on its own line as $$...$$. ' +
-        'To show an image, write the Markdown image link on its own line, and write the description ' +
-        'on the line directly below it with no blank line between them, so the text sits beside the image. ' +
-        'To show a video, put its link on its own line (YouTube, Vimeo, or a direct .mp4 or .webm link). ' +
-        'Only use image and video links that start with https://.';
+const BEHAVIOUR_RULES =
+    'Start directly with the answer. Do not open with jokes, puns, playful remarks, compliments, ' +
+    'or filler such as "Great question". Keep a calm, plain, neutral tone. Do not use emojis.';
 
-    return [s.systemPrompt.trim(), STYLE_PROMPTS[s.style] || '', formatting].filter(Boolean).join('\n\n');
+const FORMAT_RULES =
+    'Use Markdown only where it clearly helps. Use fenced code blocks labelled with the language for code. ' +
+    'Use numbered lists for sequential steps and bullet lists for unordered items. Use headings only for long answers. ' +
+    'Use a table only when comparing three or more items across the same several attributes; never use a table ' +
+    'for steps, lists, definitions or a single explanation, and prefer prose otherwise. ' +
+    'Write all maths in LaTeX: inline as $x^2$ and display on its own line as $$...$$. ' +
+    'To show an image, write the Markdown image link on its own line, and write the description ' +
+    'on the line directly below it with no blank line between them, so the text sits beside the image. ' +
+    'To show a video, put its link on its own line (YouTube, Vimeo, or a direct .mp4 or .webm link). ' +
+    'Only share video links you are certain exist. Only use image and video links that start with https://.';
+
+function buildSystemPrompt(s) {
+    return [s.systemPrompt.trim(), STYLE_PROMPTS[s.style] || '', BEHAVIOUR_RULES, FORMAT_RULES]
+        .filter(Boolean)
+        .join('\n\n');
 }
 
 function buildApiMessages(list, s) {
@@ -1398,6 +1440,7 @@ function exportCurrentChat() {
 // =====================================
 function speakableMath(s) {
     return s.replace(/\$\$?([^$]+)\$\$?/g, (_, e) => ' ' + e
+        .replace(/\\begin\{[^}]*\}|\\end\{[^}]*\}/g, ' ')
         .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '$1 over $2')
         .replace(/\\sqrt\{([^}]*)\}/g, 'square root of $1')
         .replace(/\^2\b/g, ' squared')
@@ -1407,7 +1450,11 @@ function speakableMath(s) {
         .replace(/\\neq/g, ' not equal to ')
         .replace(/\\leq?/g, ' less than or equal to ')
         .replace(/\\geq?/g, ' greater than or equal to ')
-        .replace(/[\\{}^_]/g, ' ')
+        .replace(/\\approx/g, ' approximately ')
+        .replace(/\\infty/g, ' infinity ')
+        .replace(/\\pi/g, ' pi ')
+        .replace(/\\alpha|\\beta|\\gamma|\\theta|\\lambda|\\mu|\\sigma/g, m => ' ' + m.slice(1) + ' ')
+        .replace(/[\\{}^_&]/g, ' ')
         .replace(/\s+/g, ' ') + ' ');
 }
 
@@ -1415,7 +1462,8 @@ function plainText(md) {
     return speakableMath(normaliseMath(md).replace(/```[\s\S]*?```/g, ' '))
         .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
         .replace(/https?:\/\/\S+/g, ' ')
-        .replace(/[*_`#>]/g, '')
+        .replace(EMOJI_RE, '')
+        .replace(/[*_`#>|~]/g, '')
         .replace(/\s+/g, ' ')
         .trim();
 }
@@ -1448,7 +1496,12 @@ function pickVoice() {
     const gb = voices.filter(v => voiceLang(v).startsWith('en-gb'));
     const en = voices.filter(v => voiceLang(v).startsWith('en'));
     const pool = gb.length ? gb : en;
-    const rank = v => (/natural|neural|google|premium|enhanced/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+    // Prefer natural-sounding voices; penalise the robotic compact ones
+    const rank = v =>
+        (/natural|neural|online|premium|enhanced/i.test(v.name) ? 4 : 0) +
+        (/google|samantha|daniel|serena|libby|sonia/i.test(v.name) ? 2 : 0) +
+        (/compact|espeak|festival/i.test(v.name) ? -3 : 0) +
+        (v.localService ? 0 : 1);
     return pool.slice().sort((a, b) => rank(b) - rank(a))[0] || null;
 }
 
@@ -1673,6 +1726,17 @@ function clearAllChats() {
 }
 
 // =====================================
+// PHONE LAYOUT (visual viewport keeps the header in view when the keyboard opens)
+// =====================================
+function syncViewport() {
+    if (!IS_PHONE || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const root = document.documentElement.style;
+    root.setProperty('--vvh', `${vv.height}px`);
+    root.setProperty('--vvt', `${vv.offsetTop}px`);
+}
+
+// =====================================
 // EVENTS AND INIT
 // =====================================
 function bindEvents() {
@@ -1789,11 +1853,18 @@ function bindEvents() {
 }
 
 function init() {
+    document.documentElement.classList.toggle('is-phone', IS_PHONE);
     buildNav();
     setupMic();
     bindEvents();
     purgeOldCache();
     pickStarters();
+
+    if (IS_PHONE && window.visualViewport) {
+        syncViewport();
+        window.visualViewport.addEventListener('resize', syncViewport);
+        window.visualViewport.addEventListener('scroll', syncViewport);
+    }
 
     if ('speechSynthesis' in window) {
         voicePick = pickVoice();
