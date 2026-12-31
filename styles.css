@@ -285,7 +285,7 @@ button {
     flex: 0 0 auto;
     background: var(--bg);
     border-bottom: var(--border);
-    padding: 12px 28px 12px;
+    padding: 12px 28px;
     z-index: 5;
 }
 
@@ -552,12 +552,8 @@ button {
 }
 
 @keyframes shimmer {
-    from {
-        background-position: 200% 0;
-    }
-    to {
-        background-position: -200% 0;
-    }
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
 }
 
 .more {
@@ -795,12 +791,8 @@ button {
 }
 
 @keyframes dot {
-    0%, 100% {
-        opacity: .3;
-    }
-    50% {
-        opacity: 1;
-    }
+    0%, 100% { opacity: .3; }
+    50% { opacity: 1; }
 }
 
 .user-turn {
@@ -828,14 +820,8 @@ button {
 }
 
 @keyframes appear {
-    from {
-        opacity: 0;
-        transform: translateY(6px);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
 }
 
 .message.ai.error {
@@ -1210,51 +1196,23 @@ button {
 }
 
 @keyframes tilt {
-    0%, 15% {
-        transform: rotateX(0);
-    }
-    25% {
-        transform: rotateX(60deg);
-    }
-    35%, 65% {
-        transform: rotateX(0);
-    }
-    75% {
-        transform: rotateX(-60deg);
-    }
-    85%, 100% {
-        transform: rotateX(0);
-    }
+    0%, 15% { transform: rotateX(0); }
+    25% { transform: rotateX(60deg); }
+    35%, 65% { transform: rotateX(0); }
+    75% { transform: rotateX(-60deg); }
+    85%, 100% { transform: rotateX(0); }
 }
 
 @keyframes orbit {
-    0% {
-        transform: translate(14px,0);
-    }
-    12.5% {
-        transform: translate(9.9px,3.5px);
-    }
-    25% {
-        transform: translate(0,5px);
-    }
-    37.5% {
-        transform: translate(-9.9px,3.5px);
-    }
-    50% {
-        transform: translate(-14px,0);
-    }
-    62.5% {
-        transform: translate(-9.9px,-3.5px);
-    }
-    75% {
-        transform: translate(0,-5px);
-    }
-    87.5% {
-        transform: translate(9.9px,-3.5px);
-    }
-    100% {
-        transform: translate(14px,0);
-    }
+    0% { transform: translate(14px,0); }
+    12.5% { transform: translate(9.9px,3.5px); }
+    25% { transform: translate(0,5px); }
+    37.5% { transform: translate(-9.9px,3.5px); }
+    50% { transform: translate(-14px,0); }
+    62.5% { transform: translate(-9.9px,-3.5px); }
+    75% { transform: translate(0,-5px); }
+    87.5% { transform: translate(9.9px,-3.5px); }
+    100% { transform: translate(14px,0); }
 }
 
 .composer {
@@ -1360,12 +1318,8 @@ button {
 }
 
 @keyframes mic {
-    0%, 100% {
-        opacity: 1;
-    }
-    50% {
-        opacity: .45;
-    }
+    0%, 100% { opacity: 1; }
+    50% { opacity: .45; }
 }
 
 /* SETTINGS */
@@ -1529,22 +1483,49 @@ button {
 /* RESPONSIVE */
 
 @media (max-width: 899px) {
+
     .sidebar {
         position: fixed;
         top: 0;
         bottom: 0;
         left: 0;
-        z-index: 40;
+        z-index: 100;
+        width: 260px;
+        flex: 0 0 260px;
+        height: 100vh;
+        height: 100dvh;
+        overflow-y: auto;
+        overflow-x: hidden;
+        pointer-events: auto;
+        background: var(--side);
         box-shadow: 8px 0 24px rgba(0,0,0,.4);
+        transition: transform .25s ease;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
     }
 
     .sidebar.collapsed {
         width: 260px;
-        flex-basis: auto;
+        flex-basis: 260px;
         padding: 16px 10px;
         border-right: var(--border);
         transform: translateX(-105%);
+        pointer-events: none;
         box-shadow: none;
+    }
+
+    .sidebar button,
+    .sidebar a,
+    .sidebar input {
+        pointer-events: auto;
+    }
+
+    .scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 90;
+        pointer-events: auto;
+        background: rgba(0,0,0,.45);
     }
 
     .home-fixed {
@@ -1602,7 +1583,7 @@ button {
     }
 }
 
-/* PHONES: no hover, so controls are always visible and the layout follows the keyboard */
+/* PHONES */
 
 .is-phone .message-actions {
     opacity: 1;
