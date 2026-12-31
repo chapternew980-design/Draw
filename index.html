@@ -14,37 +14,44 @@
     <aside class="sidebar collapsed" id="g-side">
         <div class="side-head">
             <span class="brand">Drawing <span>Inspiration</span></span>
-            <button class="icon-btn" type="button" data-close="g-side" aria-label="Close sidebar" title="Close sidebar">◨</button>
+            <button class="icon-btn" type="button" data-close="g-side" aria-label="Close sidebar" title="Close sidebar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+            </button>
         </div>
         <nav class="nav" id="nav" aria-label="Pages"></nav>
     </aside>
 
     <main class="main">
         <header class="topbar">
-            <button class="icon-btn" type="button" data-open="g-side" aria-label="Open sidebar" title="Open sidebar" hidden>◨</button>
+            <button class="icon-btn" type="button" data-open="g-side" aria-label="Open sidebar" title="Open sidebar" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+            </button>
             <h4 id="g-title">Drawing Inspiration</h4>
         </header>
 
         <section class="page" id="page-home">
-            <div class="page-inner">
-                <h1>Drawing Inspiration</h1>
-                <p class="page-sub">Reference photos for artists. Scroll down for more.</p>
-
-                <div class="sticky-bar">
+            <div class="home-fixed">
+                <div class="home-fixed-inner">
                     <form class="search" id="search-form">
                         <input id="search-input" type="search" placeholder="Search a subject, e.g. hands, horse, city street…" autocomplete="off" aria-label="Search references">
                         <button class="btn primary" type="submit">Search</button>
                     </form>
                     <div class="chips" id="chips"></div>
                 </div>
+            </div>
 
-                <div class="toolbar">
-                    <p class="page-status" id="status" role="status"></p>
-                    <button class="btn" id="density" type="button">Grid: small</button>
+            <div class="home-scroll" id="home-scroll">
+                <div class="page-inner">
+                    <h1>Drawing Inspiration</h1>
+                    <p class="page-sub">Reference photos for artists. Scroll down for more.</p>
+                    <div class="toolbar">
+                        <p class="page-status" id="status" role="status"></p>
+                        <button class="btn" id="density" type="button">Grid: small</button>
+                    </div>
+                    <div class="grid" id="grid"></div>
+                    <div class="more"><button class="btn" id="more-btn" type="button">Load more</button></div>
+                    <div class="sentinel" id="sentinel"></div>
                 </div>
-                <div class="grid" id="grid"></div>
-                <div class="more"><button class="btn" id="more-btn" type="button">Load more</button></div>
-                <div class="sentinel" id="sentinel"></div>
             </div>
         </section>
 
@@ -87,8 +94,12 @@
 <div class="shell" id="chat" hidden>
     <aside class="sidebar collapsed" id="c-side">
         <div class="side-head">
-            <button class="btn-soft back-btn" id="back" type="button" aria-label="Back to gallery" title="Back to gallery">←</button>
-            <button class="icon-btn" type="button" data-close="c-side" aria-label="Close sidebar" title="Close sidebar">◨</button>
+            <button class="icon-btn" id="back" type="button" aria-label="Back to gallery" title="Back to gallery">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+            </button>
+            <button class="icon-btn" type="button" data-close="c-side" aria-label="Close sidebar" title="Close sidebar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+            </button>
         </div>
         <button class="btn-soft wide" id="new-chat" type="button">+ New chat</button>
         <input class="field-input" id="chat-search" type="search" placeholder="Search chats" autocomplete="off">
@@ -98,7 +109,9 @@
 
     <main class="main">
         <header class="topbar">
-            <button class="icon-btn" type="button" data-open="c-side" aria-label="Open sidebar" title="Open sidebar" hidden>◨</button>
+            <button class="icon-btn" type="button" data-open="c-side" aria-label="Open sidebar" title="Open sidebar" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+            </button>
             <h4 id="chat-title">New chat</h4>
             <span class="model-name" id="model-name"></span>
             <div class="top-actions">
