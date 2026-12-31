@@ -4,6 +4,7 @@
 const UNSPLASH_KEY = '_XfKJaR2bkrcDMV1VjvRIlHX9V91NWf5O7HOMgMbeqk';
 const UTM = 'utm_source=drawing_inspiration&utm_medium=referral';
 const PER_PAGE = 30;
+const CACHE_PREFIX = 'di-cache2:';
 const CACHE_TTL = 6 * 60 * 60 * 1000;
 const SEEN_KEY = 'di-seen-v1';
 const SEEN_MAX = 2000;
@@ -213,7 +214,7 @@ function writeCache(key, value) {
 
 function purgeOldCache() {
     Object.keys(localStorage)
-        .filter(k => k.startsWith('di-cache:'))
+        .filter(k => k.startsWith('di-cache'))
         .forEach(k => {
             const c = readJSON(k, null);
             if (!c || Date.now() - c.t >= CACHE_TTL) localStorage.removeItem(k);
@@ -248,6 +249,21 @@ function toggleSaved(p) {
     }
 }
 
+// Tries each image source in turn; calls onFail if all of them fail
+function loadImage(img, sources, onFail) {
+    let i = 0;
+    img.onerror = () => {
+        i++;
+        if (i < sources.length) {
+            img.src = sources[i];
+        } else {
+            img.onerror = null;
+            if (onFail) onFail();
+        }
+    };
+    img.src = sources[0];
+}
+
 // =====================================
 // UNSPLASH SEARCH AND FEED
 // =====================================
@@ -263,6 +279,7 @@ function slimPhoto(p) {
         alt: p.alt_description || '',
         small: p.urls.small,
         full: p.urls.regular,
+        raw: p.urls.full || p.urls.regular,
         name: p.user.name,
         profile: p.user.links.html
     };
@@ -276,7 +293,7 @@ function unsplashError(status) {
 
 async function getPhotos(term, page, signal) {
     const q = buildQuery(term);
-    const key = `di-cache:${q}|${page}`;
+    const key = `${CACHE_PREFIX}${q}|${page}`;
     const hit = readCache(key);
     if (hit) return hit;
 
@@ -434,9 +451,12 @@ function renderGrid() {
         open.setAttribute('aria-label', `Open photo by ${p.name}`);
 
         const img = el('img');
-        img.src = p.small;
         img.alt = p.alt || `Reference photo by ${p.name}`;
         img.loading = 'lazy';
+        loadImage(img, [p.small, p.full], () => {
+            tile.classList.add('broken');
+            open.textContent = 'Photo unavailable';
+        });
         open.append(img);
         open.addEventListener('click', () => openViewer(i));
 
@@ -475,13 +495,16 @@ function showViewerPhoto() {
     if (!p) return;
 
     const img = $('viewer-img');
-    img.src = p.full;
     img.alt = p.alt || `Photo by ${p.name}`;
+    loadImage(img, [p.full, p.small, p.raw], () => {
+        img.removeAttribute('src');
+        img.alt = "This photo couldn't load.";
+    });
 
     const credit = $('viewer-credit');
     credit.textContent = '';
     credit.append('Photo by ', link(`${p.profile}?${UTM}`, p.name), ' on ', link(`https://unsplash.com/?${UTM}`, 'Unsplash'));
-    credit.append(' · ', link(p.full, 'Full size'));
+    credit.append(' · ', link(p.raw, 'Full size'));
 
     $('viewer-save').textContent = isSaved(p.id) ? '★ Saved' : '☆ Save';
     $('viewer-prev').disabled = viewerIndex === 0;
@@ -490,6 +513,7 @@ function showViewerPhoto() {
 
 function closeViewer() {
     $('viewer').hidden = true;
+    $('viewer-img').onerror = null;
     $('viewer-img').removeAttribute('src');
 }
 
@@ -1651,7 +1675,7 @@ function bindEvents() {
 
     const sentinel = new IntersectionObserver(entries => {
         if (entries[0].isIntersecting && !$('page-home').hidden) loadMore();
-    }, { root: $('page-home'), rootMargin: '400px' });
+    }, { root: $('home-scroll'), rootMargin: '400px' });
     sentinel.observe($('sentinel'));
 
     // Viewer
