@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Drawing Inspiration</title>
-<link rel="stylesheet" href="index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
@@ -32,7 +33,11 @@
                     <input id="search-input" type="search" placeholder="Search a subject, e.g. hands, horse, city street…" autocomplete="off" aria-label="Search references">
                     <button class="btn primary" type="submit">Search</button>
                 </form>
-                <p class="page-status" id="status" role="status"></p>
+                <div class="chips" id="chips"></div>
+                <div class="toolbar">
+                    <p class="page-status" id="status" role="status"></p>
+                    <button class="btn" id="density" type="button">Grid: small</button>
+                </div>
                 <div class="grid" id="grid"></div>
                 <div class="more"><button class="btn" id="more-btn" type="button">Load more</button></div>
                 <div class="sentinel" id="sentinel"></div>
@@ -44,13 +49,12 @@
                 <h1>Changes &amp; Updates</h1>
                 <p class="page-sub">What we recently built in this app</p>
                 <div class="prose">
-                    <p>✔️ Chat moved to its own screen with its own sidebar.</p>
-                    <p>✔️ Nova chat with Groq or local Ollama, history, editing, and export.</p>
-                    <p>✔️ Markdown replies with tables, code blocks, and images.</p>
-                    <p>✔️ Gallery loads 30 photos per request and keeps going as you scroll.</p>
-                    <p>✔️ Drawing-focused searches, with results cached and repeats avoided.</p>
-                    <p>✔️ Photo credits always visible, with links to each photographer.</p>
-                    <p>✔️ Full-screen viewer with arrow keys and Escape to close.</p>
+                    <p>✔️ Groq is the default AI provider.</p>
+                    <p>✔️ Math renders as formatted equations.</p>
+                    <p>✔️ Read-aloud keeps the chosen voice on phones and reads long replies in parts.</p>
+                    <p>✔️ Five starter prompts on the empty chat screen.</p>
+                    <p>✔️ Topic chips, Surprise me, and a Mix option above the grid.</p>
+                    <p>✔️ Save photos with ☆ and view them under Saved.</p>
                 </div>
             </div>
         </section>
@@ -74,12 +78,12 @@
     </main>
 </div>
 
-<!-- AI CHAT (its own interface and sidebar) -->
+<!-- AI CHAT -->
 <div class="shell" id="chat" hidden>
     <aside class="sidebar collapsed" id="c-side">
         <div class="side-head">
-            <button class="btn-soft" id="back" type="button">← Gallery</button>
-            <button class="icon-btn" type="button" data-close="c-side" aria-label="Close sidebar">✕</button>
+            <button class="btn-soft" id="back" type="button">←y</button>
+            <button class="icon-btn" type="button" data-close="c-side" aria-label="Close sidebar">◨</button>
         </div>
         <button class="btn-soft wide" id="new-chat" type="button">+ New chat</button>
         <input class="field-input" id="chat-search" type="search" placeholder="Search chats" autocomplete="off">
@@ -102,6 +106,13 @@
             <div class="welcome" id="welcome">
                 <h2>What can I help you with?</h2>
                 <p id="welcome-sub">Ready when you are!</p>
+                <div class="starters">
+                    <button class="chip" type="button" data-starter="Describe step by step how to sketch a leaf falling from a tree">A leaf falling from a tree</button>
+                    <button class="chip" type="button" data-starter="Write a breaking news headline about a cat who learned to code">Breaking news</button>
+                    <button class="chip" type="button" data-starter="Tell me a short joke about artists">Tell me a joke</button>
+                    <button class="chip" type="button" data-starter="Solve 2x^2 - 3x - 5 = 0 step by step, using LaTeX for the maths">Solve a quadratic</button>
+                    <button class="chip" type="button" data-starter="Give me a 10-minute pencil exercise for today">10-minute pencil exercise</button>
+                </div>
             </div>
             <div class="messages" id="messages"></div>
         </section>
@@ -134,13 +145,14 @@
 
 <div class="scrim" id="scrim" hidden></div>
 
-<!-- FULL-SCREEN VIEWER -->
+<!-- VIEWER -->
 <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
     <button class="viewer-close" id="viewer-close" type="button" aria-label="Close">✕</button>
     <button class="viewer-nav viewer-prev" id="viewer-prev" type="button" aria-label="Previous photo">‹</button>
     <figure class="viewer-figure">
         <img id="viewer-img" alt="">
         <figcaption class="viewer-credit" id="viewer-credit"></figcaption>
+        <button class="viewer-save" id="viewer-save" type="button">☆ Save</button>
     </figure>
     <button class="viewer-nav viewer-next" id="viewer-next" type="button" aria-label="Next photo">›</button>
 </div>
@@ -157,8 +169,8 @@
                 <h4>Provider</h4>
                 <label class="field">Use
                     <select id="s-provider">
-                        <option value="ollama">Ollama (local, on this computer)</option>
                         <option value="groq">Groq (cloud, needs API key)</option>
+                        <option value="ollama">Ollama (local, on this computer)</option>
                     </select>
                 </label>
             </section>
@@ -261,6 +273,7 @@
     </div>
 </div>
 
-<script src="index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
