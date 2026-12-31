@@ -1,4 +1,4 @@
-@import url('[https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap](https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap)');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
 *{margin:0;padding:0;box-sizing:border-box}
 [hidden]{display:none!important}
 :root{--bg:#0d1117;--side:#111720;--surface:#1a2230;--surface-hover:#242f40;--line:#293344;--text:#edf0f6;--muted:#929daf;--muted2:#7F899B;--hover:rgba(255,255,255,.06);--accent:#EA580C;--accent-soft:rgba(234,88,12,.12);--danger:#F87171;--ok:#4ADE80;--border:1px solid var(--line)}
