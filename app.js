@@ -12,9 +12,10 @@ const SAVED_KEY = 'di-saved-v1';
 const DENSITY_KEY = 'di-density';
 const PROVIDER_DEFAULT_KEY = 'di-provider-default';
 const PROVIDER_DEFAULT_VERSION = 'groq-2';
+
 const WIDE = matchMedia('(min-width: 900px)');
-const IS_PHONE = matchMedia('(hover: none) and (pointer: coarse)').matches ||
-    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+// Phones have no hover and a coarse pointer. Desktops and most tablets with a mouse do not.
+const IS_PHONE = matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 const KATEX_CSS = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css';
 const KATEX_JS = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js';
@@ -81,6 +82,9 @@ const ICONS = {
 
 const THINKING_HTML = `<div class="nova-orbit" aria-label="Thinking"><div class="nova-plane"><span></span><span></span><span></span></div></div><div class="reply-body"></div>`;
 const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// Apply the phone class before anything renders so the layout is right from the first paint
+document.documentElement.classList.toggle('is-phone', IS_PHONE);
 
 // =====================================
 // STATE
@@ -185,7 +189,7 @@ function loadSettings() {
 
 function loadChats() {
     return readJSON(CHATS_KEY, [])
-        .filter(c => Array.isArray(c.messages) && c.messages.length)
+        .filter(c => c && Array.isArray(c.messages) && c.messages.length)
         .map(c => ({
             ...c,
             generatingTitle: false,
@@ -537,9 +541,9 @@ function stepViewer(delta) {
 const IMAGE_LINE = /^!\[([^\]]*)\]\((https?:\/\/[^\s)"]+)\)$/;
 const BARE_URL_LINE = /^https:\/\/\S+$/;
 const TABLE_SEPARATOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
-// $$display$$ or $inline$; a closing $ followed by a digit is not treated as maths, so prices are safe
-const MATH_RE = /\$\$(.+?)\$\$|\$([^\s$][^$\n]*?)\$(?!\d)/g;
-// LaTeX display environments that should be treated as a single display block
+// $$display$$ or $inline$; a closing $ followed by a digit is not maths, so prices are safe
+const MATH_RE = /\$\$([\s\S]+?)\$\$|\$([^\s$][^$\n]*?)\$(?!\d)/g;
+// LaTeX display environments, treated as a single display block
 const MATH_ENV_RE = /\\begin\{(equation\*?|align\*?|aligned|gather\*?|multline\*?|displaymath)\}([\s\S]+?)\\end\{\1\}/g;
 
 const YOUTUBE_RE = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/;
@@ -575,7 +579,7 @@ function videoEmbed(rawUrl, label = '') {
         return `<figure class="video-figure"><div class="video-embed"><iframe src="${attr(src)}" title="${attr(title)}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${cap}</figure>`;
     };
 
-    // Passing the page origin stops YouTube from returning "video not available" inside embeds
+    // Passing the page origin stops YouTube returning "video not available" inside embeds
     const origin = /^https?:$/.test(location.protocol)
         ? `&origin=${encodeURIComponent(location.origin)}`
         : '';
@@ -599,7 +603,7 @@ function videoEmbed(rawUrl, label = '') {
     return null;
 }
 
-// Loads KaTeX on first use, then re-renders the chat so the maths appears
+// Loads KaTeX on first use, then re-renders the open chat once so the maths appears
 function loadKatex() {
     if (katexState !== 'idle') return;
     katexState = 'loading';
@@ -660,7 +664,7 @@ function inlineMarkdown(text) {
 
     // Maths is rendered from the raw text, then protected from further formatting
     out = out.replace(MATH_RE, (_, display, inline) =>
-        hold(renderMath(display ?? inline, display !== undefined))
+        hold(renderMath((display ?? inline).trim(), display !== undefined))
     );
 
     out = escapeText(out);
@@ -726,6 +730,7 @@ function formatReply(raw) {
     while (i < lines.length) {
         const line = lines[i].trim();
 
+        // Fenced code block
         const fence = line.match(/^```\s*([\w+#.-]*)/);
         if (fence) {
             const body = [];
@@ -767,6 +772,7 @@ function formatReply(raw) {
             }
         }
 
+        // Table: header row, separator row, then body rows
         if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && TABLE_SEPARATOR.test(lines[i + 1].trim())) {
             const separator = lines[i + 1].trim();
             const body = [];
@@ -1438,6 +1444,8 @@ function exportCurrentChat() {
 // =====================================
 // READ ALOUD (voice chosen once, started straight from the tap)
 // =====================================
+const SPOKEN_GREEK = { alpha: 'alpha', beta: 'beta', gamma: 'gamma', theta: 'theta', lambda: 'lambda', mu: 'mu', sigma: 'sigma', pi: 'pi' };
+
 function speakableMath(s) {
     return s.replace(/\$\$?([^$]+)\$\$?/g, (_, e) => ' ' + e
         .replace(/\\begin\{[^}]*\}|\\end\{[^}]*\}/g, ' ')
@@ -1452,8 +1460,7 @@ function speakableMath(s) {
         .replace(/\\geq?/g, ' greater than or equal to ')
         .replace(/\\approx/g, ' approximately ')
         .replace(/\\infty/g, ' infinity ')
-        .replace(/\\pi/g, ' pi ')
-        .replace(/\\alpha|\\beta|\\gamma|\\theta|\\lambda|\\mu|\\sigma/g, m => ' ' + m.slice(1) + ' ')
+        .replace(/\\([a-zA-Z]+)/g, (m, name) => SPOKEN_GREEK[name] ? ` ${SPOKEN_GREEK[name]} ` : ' ')
         .replace(/[\\{}^_&]/g, ' ')
         .replace(/\s+/g, ' ') + ' ');
 }
@@ -1534,7 +1541,7 @@ function readAloud(markdown, button) {
     speakingButton = button;
     setSpeakButton(button, true);
 
-    // Everything here runs synchronously inside the tap, so phones keep the chosen voice
+    // Runs synchronously inside the tap, so phones keep the chosen voice
     const voice = voicePick || pickVoice();
     const chunks = speechChunks(text);
 
@@ -1736,6 +1743,20 @@ function syncViewport() {
     root.setProperty('--vvt', `${vv.offsetTop}px`);
 }
 
+function setupPhoneLayout() {
+    if (!IS_PHONE || !window.visualViewport) return;
+    syncViewport();
+    window.visualViewport.addEventListener('resize', syncViewport);
+    window.visualViewport.addEventListener('scroll', syncViewport);
+}
+
+// Stop speech when the page is hidden, for example when switching apps on a phone
+function setupLifecycle() {
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopAloud();
+    });
+}
+
 // =====================================
 // EVENTS AND INIT
 // =====================================
@@ -1853,18 +1874,13 @@ function bindEvents() {
 }
 
 function init() {
-    document.documentElement.classList.toggle('is-phone', IS_PHONE);
     buildNav();
     setupMic();
     bindEvents();
+    setupPhoneLayout();
+    setupLifecycle();
     purgeOldCache();
     pickStarters();
-
-    if (IS_PHONE && window.visualViewport) {
-        syncViewport();
-        window.visualViewport.addEventListener('resize', syncViewport);
-        window.visualViewport.addEventListener('scroll', syncViewport);
-    }
 
     if ('speechSynthesis' in window) {
         voicePick = pickVoice();
