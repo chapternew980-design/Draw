@@ -29,9 +29,30 @@ const STARTERS = [
     { label: 'Light and shadow', prompt: 'How do I identify the light source in a reference photo and map the values from light to shadow?' },
     { label: 'Draw from a photo', prompt: 'What is a good process for turning a reference photo into a finished pencil drawing?' },
     { label: 'Gesture drawing', prompt: 'How do I practise quick gesture drawing of a moving figure or animal?' },
-    { label: 'Colour mixing', prompt: 'How do I mix realistic skin tones with watercolour or gouache?' }
-];
+    { label: 'Colour mixing', prompt: 'How do I mix realistic skin tones with watercolour or gouache?' },
 
+    // Mathematics
+    { label: 'Solve an equation', prompt: 'Give me an interesting algebraic equation to solve and explain every step after I attempt it.' },
+    { label: 'Explore square roots', prompt: 'Explain square roots, cube roots, and radical expressions, including how to simplify and manipulate them.' },
+    { label: 'Understand functions', prompt: 'Teach me how mathematical functions work using equations, tables, graphs, and real-world examples.' },
+    { label: 'Explore probability', prompt: 'Teach me probability through interesting experiments involving coins, dice, and different possible outcomes.' },
+    { label: 'Geometry challenge', prompt: 'Give me a geometry problem that requires logical reasoning and guide me through its solution.' },
+    { label: 'Understand derivatives', prompt: 'Explain derivatives from the concept of rate of change, using graphs and worked mathematical examples.' },
+    { label: 'Matrices and vectors', prompt: 'Explain vectors and matrices, including how matrix multiplication transforms vectors.' },
+    { label: 'Mathematical reasoning', prompt: 'Give me a challenging mathematical problem that tests reasoning rather than memorisation.' },
+
+    // Science / General Knowledge
+    { label: 'Why does this happen?', prompt: 'Choose an interesting everyday phenomenon and explain the science behind why it happens.' },
+    { label: 'Explore water', prompt: 'Explain water from multiple scientific perspectives, including chemistry, physics, biology, and environmental science.' },
+    { label: 'Inside the atom', prompt: 'Explore atomic structure and explain how atoms form the materials and substances around us.' },
+    { label: 'How does electricity work?', prompt: 'Explain electricity from electric charges to circuits, voltage, current, and resistance.' },
+    { label: 'Explore the human brain', prompt: 'Explain how the human brain processes information, forms memories, and controls behaviour.' },
+    { label: 'The science of plants', prompt: 'Explore how plants grow, obtain nutrients, perform photosynthesis, and interact with their environment.' },
+    { label: 'Understand the universe', prompt: 'Explore the universe, including stars, galaxies, planets, gravity, and the origins of the cosmos.' },
+    { label: 'Science behind technology', prompt: 'Choose a modern technology and explain the scientific principles that make it work.' },
+    { label: 'Challenge my knowledge', prompt: 'Give me an interesting general knowledge question that requires reasoning, then explain the answer.' },
+    { label: 'Connect different sciences', prompt: 'Choose one phenomenon and explain how mathematics, physics, chemistry, and biology help us understand it.' }
+];
 const PAGE_TITLES = {
     home: 'Drawing Inspiration', changes: 'Changes & Updates', others: 'Other Resources', about: 'About Us'
 };
