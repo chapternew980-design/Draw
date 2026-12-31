@@ -14,14 +14,14 @@
     <aside class="sidebar collapsed" id="g-side">
         <div class="side-head">
             <span class="brand">Drawing <span>Inspiration</span></span>
-            <button class="icon-btn" type="button" data-close="g-side" aria-label="Close sidebar">✕</button>
+            <button class="icon-btn" type="button" data-close="g-side" aria-label="Close sidebar" title="Close sidebar">◨</button>
         </div>
         <nav class="nav" id="nav" aria-label="Pages"></nav>
     </aside>
 
     <main class="main">
         <header class="topbar">
-            <button class="icon-btn" type="button" data-open="g-side" aria-label="Open sidebar" hidden>◨</button>
+            <button class="icon-btn" type="button" data-open="g-side" aria-label="Open sidebar" title="Open sidebar" hidden>◨</button>
             <h4 id="g-title">Drawing Inspiration</h4>
         </header>
 
@@ -29,11 +29,15 @@
             <div class="page-inner">
                 <h1>Drawing Inspiration</h1>
                 <p class="page-sub">Reference photos for artists. Scroll down for more.</p>
-                <form class="search" id="search-form">
-                    <input id="search-input" type="search" placeholder="Search a subject, e.g. hands, horse, city street…" autocomplete="off" aria-label="Search references">
-                    <button class="btn primary" type="submit">Search</button>
-                </form>
-                <div class="chips" id="chips"></div>
+
+                <div class="sticky-bar">
+                    <form class="search" id="search-form">
+                        <input id="search-input" type="search" placeholder="Search a subject, e.g. hands, horse, city street…" autocomplete="off" aria-label="Search references">
+                        <button class="btn primary" type="submit">Search</button>
+                    </form>
+                    <div class="chips" id="chips"></div>
+                </div>
+
                 <div class="toolbar">
                     <p class="page-status" id="status" role="status"></p>
                     <button class="btn" id="density" type="button">Grid: small</button>
@@ -50,10 +54,11 @@
                 <p class="page-sub">What we recently built in this app</p>
                 <div class="prose">
                     <p>✔️ Groq is the default AI provider.</p>
-                    <p>✔️ Math renders as formatted equations.</p>
+                    <p>✔️ Math renders as formatted equations ($...$, $$...$$, \(...\) and \[...\]).</p>
+                    <p>✔️ Videos from YouTube, Vimeo or direct links play inside replies.</p>
+                    <p>✔️ The search bar and topic chips stay fixed at the top of the gallery.</p>
+                    <p>✔️ Five rotating starter questions on the empty chat screen.</p>
                     <p>✔️ Read-aloud keeps the chosen voice on phones and reads long replies in parts.</p>
-                    <p>✔️ Five starter prompts on the empty chat screen.</p>
-                    <p>✔️ Topic chips, Surprise me, and a Mix option above the grid.</p>
                     <p>✔️ Save photos with ☆ and view them under Saved.</p>
                 </div>
             </div>
@@ -82,8 +87,8 @@
 <div class="shell" id="chat" hidden>
     <aside class="sidebar collapsed" id="c-side">
         <div class="side-head">
-            <button class="btn-soft" id="back" type="button">← Gallery</button>
-            <button class="icon-btn" type="button" data-close="c-side" aria-label="Close sidebar">✕</button>
+            <button class="btn-soft back-btn" id="back" type="button" aria-label="Back to gallery" title="Back to gallery">←</button>
+            <button class="icon-btn" type="button" data-close="c-side" aria-label="Close sidebar" title="Close sidebar">◨</button>
         </div>
         <button class="btn-soft wide" id="new-chat" type="button">+ New chat</button>
         <input class="field-input" id="chat-search" type="search" placeholder="Search chats" autocomplete="off">
@@ -93,7 +98,7 @@
 
     <main class="main">
         <header class="topbar">
-            <button class="icon-btn" type="button" data-open="c-side" aria-label="Open sidebar" hidden>◨</button>
+            <button class="icon-btn" type="button" data-open="c-side" aria-label="Open sidebar" title="Open sidebar" hidden>◨</button>
             <h4 id="chat-title">New chat</h4>
             <span class="model-name" id="model-name"></span>
             <div class="top-actions">
@@ -106,13 +111,7 @@
             <div class="welcome" id="welcome">
                 <h2>What can I help you with?</h2>
                 <p id="welcome-sub">Ready when you are!</p>
-                <div class="starters">
-                    <button class="chip" type="button" data-starter="Describe step by step how to sketch a leaf falling from a tree">A leaf falling from a tree</button>
-                    <button class="chip" type="button" data-starter="Write a breaking news headline about a cat who learned to code">Breaking news</button>
-                    <button class="chip" type="button" data-starter="Tell me a short joke about artists">Tell me a joke</button>
-                    <button class="chip" type="button" data-starter="Solve 2x^2 - 3x - 5 = 0 step by step, using LaTeX for the maths">Solve a quadratic</button>
-                    <button class="chip" type="button" data-starter="Give me a 10-minute pencil exercise for today">10-minute pencil exercise</button>
-                </div>
+                <div class="starters" id="starters"></div>
             </div>
             <div class="messages" id="messages"></div>
         </section>
