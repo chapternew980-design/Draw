@@ -571,30 +571,29 @@ function videoEmbed(rawUrl, label = '') {
     const title = label.trim() || 'Video';
     const caption = label.trim() ? escapeText(label.trim()) : '';
 
-    const frame = (src, openUrl) => {
+    const frame = (src, openUrl, openLabel = 'Open video') => {
         const open = openUrl
-            ? ` <a class="video-open" href="${attr(openUrl)}" target="_blank" rel="noopener noreferrer">Open on YouTube</a>`
+            ? ` <a class="video-open" href="${attr(openUrl)}" target="_blank" rel="noopener noreferrer">${escapeText(openLabel)}</a>`
             : '';
         const cap = caption || open ? `<figcaption>${caption}${open}</figcaption>` : '';
-        return `<figure class="video-figure"><div class="video-embed"><iframe src="${attr(src)}" title="${attr(title)}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${cap}</figure>`;
+        return `<figure class="video-figure"><div class="video-embed"><iframe src="${attr(src)}" title="${attr(title)}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${cap}</figure>`;
     };
 
-    // Passing the page origin stops YouTube returning "video not available" inside embeds
-    const origin = /^https?:$/.test(location.protocol)
-        ? `&origin=${encodeURIComponent(location.origin)}`
-        : '';
+    const hasHttpOrigin = /^https?:$/.test(location.protocol) && location.origin && location.origin !== 'null';
+    const originParam = hasHttpOrigin ? `&origin=${encodeURIComponent(location.origin)}` : '';
 
     let m = url.match(YOUTUBE_RE);
     if (m) {
         const id = m[1];
         return frame(
-            `https://www.youtube.com/embed/${id}?rel=0&playsinline=1${origin}`,
-            `https://www.youtube.com/watch?v=${id}`
+            `https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1${originParam}`,
+            `https://www.youtube.com/watch?v=${id}`,
+            'Watch on YouTube'
         );
     }
 
     m = url.match(VIMEO_RE);
-    if (m) return frame(`https://player.vimeo.com/video/${m[1]}`, url);
+    if (m) return frame(`https://player.vimeo.com/video/${m[1]}`, url, 'Watch on Vimeo');
 
     if (VIDEO_FILE_RE.test(url)) {
         const cap = caption ? `<figcaption>${caption}</figcaption>` : '';
@@ -677,7 +676,7 @@ function inlineMarkdown(text) {
         .replace(/__([^_]+)__/g, '<strong>$1</strong>')
         .replace(/~~([^~]+)~~/g, '<del>$1</del>')
         .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?!\*)/g, '$1<em>$2</em>')
-        .replace(/(^|[^_\w])_([^_\s](?:[^_]*[^_\s])?)_(?![_\w])/g, '$1<em>$2</em>');
+        .replace(/(^|[^_\w])_([^_\s](?:[^_\s]*[^_\s])?)_(?![_\w])/g, '$1<em>$2</em>');
 
     return out.replace(/\u0000(\d+)\u0000/g, (_, i) => stash[Number(i)]);
 }
@@ -847,16 +846,26 @@ function formatReply(raw) {
 // SIDEBARS AND VIEWS
 // =====================================
 function setSide(id, open) {
-    $(id).classList.toggle('collapsed', !open);
+    const side = $(id);
+    if (!side) return;
+
+    const shouldOpen = WIDE.matches ? true : Boolean(open);
+    side.classList.toggle('collapsed', !shouldOpen);
+    side.setAttribute('aria-hidden', String(!shouldOpen));
+    if ('inert' in side) side.inert = !WIDE.matches && !shouldOpen;
+
     const opener = document.querySelector(`[data-open="${id}"]`);
-    if (opener) opener.hidden = open;
+    if (opener) opener.hidden = shouldOpen;
     updateScrim();
 }
 
 function updateScrim() {
+    const scrim = $('scrim');
+    if (!scrim) return;
+
     const anyOpen = [...document.querySelectorAll('.sidebar')]
         .some(s => !s.classList.contains('collapsed') && !s.closest('[hidden]'));
-    $('scrim').hidden = WIDE.matches || !anyOpen;
+    scrim.hidden = WIDE.matches || !anyOpen;
 }
 
 function applySidebars() {
@@ -1196,8 +1205,8 @@ const FORMAT_RULES =
     'Write all maths in LaTeX: inline as $x^2$ and display on its own line as $$...$$. ' +
     'To show an image, write the Markdown image link on its own line, and write the description ' +
     'on the line directly below it with no blank line between them, so the text sits beside the image. ' +
-    'To show a video, put its link on its own line (YouTube, Vimeo, or a direct .mp4 or .webm link). ' +
-    'Only share video links you are certain exist. Only use image and video links that start with https://.';
+    'Only include a video link if the user explicitly provided it or a verified tool returned it; ' +
+    'never guess or invent YouTube, Vimeo, or .mp4 URLs. Put verified https:// video links on their own line.';
 
 function buildSystemPrompt(s) {
     return [s.systemPrompt.trim(), STYLE_PROMPTS[s.style] || '', BEHAVIOUR_RULES, FORMAT_RULES]
@@ -1764,7 +1773,10 @@ function bindEvents() {
     // Sidebars
     document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => setSide(b.dataset.close, false)));
     document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => setSide(b.dataset.open, true)));
-    $('scrim').addEventListener('click', () => ['g-side', 'c-side'].forEach(id => setSide(id, false)));
+    $('scrim').addEventListener('click', e => {
+        if (e.target !== e.currentTarget) return;
+        ['g-side', 'c-side'].forEach(id => setSide(id, false));
+    });
     WIDE.addEventListener('change', applySidebars);
 
     // Gallery
