@@ -745,6 +745,14 @@ function buildNav() {
     });
 }
 
+// Moves the search form and topic chips into one block that sticks to the top
+function buildStickyHead() {
+    const inner = document.querySelector('#page-home .page-inner');
+    const head = el('div', 'sticky-head');
+    inner.insertBefore(head, $('search-form'));
+    head.append($('search-form'), $('chips'));
+}
+
 // =====================================
 // CHAT RENDERING
 // =====================================
@@ -1660,6 +1668,7 @@ function init() {
     setupMic();
     bindEvents();
     purgeOldCache();
+    buildStickyHead();
 
     if ('speechSynthesis' in window) {
         voicePick = pickVoice();
