@@ -7,12 +7,18 @@ const PER_PAGE = 30;
 const CACHE_TTL = 6 * 60 * 60 * 1000;
 const SEEN_KEY = 'di-seen-v1';
 const SEEN_MAX = 2000;
+const SAVED_KEY = 'di-saved-v1';
+const DENSITY_KEY = 'di-density';
+const PROVIDER_DEFAULT_KEY = 'di-provider-default';
+const PROVIDER_DEFAULT_VERSION = 'groq-1';
 const WIDE = matchMedia('(min-width: 900px)');
+
 const TOPICS = [
     'dramatic shadow portrait', 'minimalist architecture', 'vintage everyday objects',
     'black and white street', 'expressive hands', 'botanical macro', 'weathered textures',
     'dynamic animal pose', 'glass and reflection', 'pencil sketch'
 ];
+
 const PAGE_TITLES = {
     home: 'Drawing Inspiration', changes: 'Changes & Updates', others: 'Other Resources', about: 'About Us'
 };
@@ -31,7 +37,7 @@ const STYLE_PROMPTS = {
 };
 
 const DEFAULT_SETTINGS = {
-    provider: 'ollama', ollamaUrl: 'http://localhost:11434', ollamaModel: 'llama3.1:8b',
+    provider: 'groq', ollamaUrl: 'http://localhost:11434', ollamaModel: 'llama3.1:8b',
     groqKey: '', groqModel: 'openai/gpt-oss-120b', groqReasoning: 'medium',
     systemPrompt: '', style: 'balanced', temperature: 0.7, maxTokens: 0,
     useHistory: true, historyLimit: 10, sendOnEnter: true, speechRate: 1
@@ -75,6 +81,14 @@ const dom = {
 };
 
 let settings = loadSettings();
+
+// One-time switch of existing visitors to Groq as the default provider
+if (localStorage.getItem(PROVIDER_DEFAULT_KEY) !== PROVIDER_DEFAULT_VERSION) {
+    settings.provider = 'groq';
+    localStorage.setItem(PROVIDER_DEFAULT_KEY, PROVIDER_DEFAULT_VERSION);
+    writeStore(SETTINGS_KEY, settings);
+}
+
 let chats = loadChats();
 let activeChatId = chats.length ? chats[0].id : null;
 let editingIndex = null;
@@ -83,8 +97,9 @@ let recognition = null;
 let listening = false;
 let baseText = '';
 let speakingButton = null;
-let speakSession = 0;
+let voicePick = null;
 let searchQuery = '';
+let density = localStorage.getItem(DENSITY_KEY) === 'large' ? 'large' : 'small';
 
 const seen = new Set(readJSON(SEEN_KEY, []));
 const feed = { queue: [] };
@@ -126,6 +141,10 @@ function readJSON(key, fallback) {
     }
 }
 
+function writeStore(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.error(e); }
+}
+
 function shuffle(list) {
     const a = list.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -135,15 +154,12 @@ function shuffle(list) {
     return a;
 }
 
+const pick = list => list[Math.floor(Math.random() * list.length)];
 const isBusy = () => dom.form.dataset.busy === 'true';
 const supportsReasoning = model => String(model).startsWith('openai/gpt-oss');
 
 function loadSettings() {
     return { ...DEFAULT_SETTINGS, ...readJSON(SETTINGS_KEY, {}) };
-}
-
-function persistSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { console.error(e); }
 }
 
 function loadChats() {
@@ -156,9 +172,7 @@ function loadChats() {
         }));
 }
 
-function saveChats() {
-    try { localStorage.setItem(CHATS_KEY, JSON.stringify(chats)); } catch (e) { console.error(e); }
-}
+function saveChats() { writeStore(CHATS_KEY, chats); }
 
 function getActiveChat() {
     return chats.find(c => c.id === activeChatId) || null;
@@ -172,7 +186,7 @@ function createChat() {
 }
 
 // =====================================
-// PHOTO CACHE AND SEEN-PHOTO MEMORY
+// PHOTO CACHE, SEEN, AND SAVED
 // =====================================
 function readCache(key) {
     const c = readJSON(key, null);
@@ -180,7 +194,7 @@ function readCache(key) {
 }
 
 function writeCache(key, value) {
-    try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v: value })); } catch (e) { /* storage full: skip caching */ }
+    try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v: value })); } catch (e) { /* storage full */ }
 }
 
 function purgeOldCache() {
@@ -197,7 +211,27 @@ function markSeen(ids) {
     const arr = [...seen].slice(-SEEN_MAX);
     seen.clear();
     arr.forEach(id => seen.add(id));
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify(arr)); } catch (e) { /* ignore */ }
+    writeStore(SEEN_KEY, arr);
+}
+
+const loadSaved = () => readJSON(SAVED_KEY, []);
+const isSaved = id => loadSaved().some(p => p.id === id);
+
+function toggleSaved(p) {
+    const list = loadSaved();
+    const i = list.findIndex(x => x.id === p.id);
+    if (i >= 0) list.splice(i, 1);
+    else list.unshift(p);
+    writeStore(SAVED_KEY, list);
+
+    if (gal.mode === 'saved') gal.photos = loadSaved();
+    renderGrid();
+
+    if (!$('viewer').hidden) {
+        if (!gal.photos.length) return closeViewer();
+        viewerIndex = Math.min(viewerIndex, gal.photos.length - 1);
+        showViewerPhoto();
+    }
 }
 
 // =====================================
@@ -239,15 +273,11 @@ async function getPhotos(term, page, signal) {
     if (!res.ok) throw new Error(unsplashError(res.status));
 
     const data = await res.json();
-    const out = {
-        results: (data.results || []).map(slimPhoto),
-        totalPages: data.total_pages || 0
-    };
+    const out = { results: (data.results || []).map(slimPhoto), totalPages: data.total_pages || 0 };
     writeCache(key, out);
     return out;
 }
 
-// Feed: each step picks the next drawing topic from a shuffled list, on a random results page
 function nextFeedItem() {
     if (!feed.queue.length) {
         feed.queue = shuffle(TOPICS).map(term => ({ term, page: 1 + Math.floor(Math.random() * 5) }));
@@ -258,16 +288,19 @@ function nextFeedItem() {
 function resetGallery(term) {
     gal.ctrl?.abort();
     gal.gen++;
-    gal.mode = term ? 'search' : 'feed';
-    gal.term = term;
-    gal.page = 0;
-    gal.photos = [];
-    gal.exhausted = false;
-    gal.busy = false;
-    gal.error = '';
+    Object.assign(gal, { mode: term ? 'search' : 'feed', term, page: 0, photos: [], exhausted: false, busy: false, error: '' });
     feed.queue = [];
+    $('search-input').value = term;
     renderGrid();
     loadMore();
+}
+
+function showSaved() {
+    gal.ctrl?.abort();
+    gal.gen++;
+    Object.assign(gal, { mode: 'saved', term: '', page: 0, photos: loadSaved(), exhausted: true, busy: false, error: '' });
+    $('search-input').value = '';
+    renderGrid();
 }
 
 async function loadMore() {
@@ -298,9 +331,7 @@ async function loadMore() {
             const { results, totalPages } = await getPhotos(item.term, item.page, ctrl.signal);
             if (gen !== gal.gen) return;
 
-            if (gal.mode === 'search') {
-                if (!results.length || gal.page >= totalPages) gal.exhausted = true;
-            }
+            if (gal.mode === 'search' && (!results.length || gal.page >= totalPages)) gal.exhausted = true;
 
             const fresh = results.filter(p =>
                 !gal.photos.some(q => q.id === p.id) && (gal.mode === 'search' || !seen.has(p.id))
@@ -312,9 +343,7 @@ async function loadMore() {
         }
     } catch (err) {
         if (err.name === 'AbortError' || gen !== gal.gen) return;
-        gal.error = err instanceof TypeError
-            ? "Couldn't reach Unsplash. Check your connection."
-            : err.message;
+        gal.error = err instanceof TypeError ? "Couldn't reach Unsplash. Check your connection." : err.message;
     } finally {
         if (gen === gal.gen) {
             gal.busy = false;
@@ -332,13 +361,14 @@ function setStatus(msg, isError) {
 function updateStatus() {
     const n = gal.photos.length;
 
+    if (gal.mode === 'saved') {
+        return setStatus(n ? `${n} saved photo${n > 1 ? 's' : ''}` : 'No saved photos yet. Tap ☆ on a photo to save it.');
+    }
     if (gal.error) return setStatus(gal.error, true);
-
     if (gal.busy) {
         if (!n) return setStatus(gal.mode === 'search' ? `Searching for “${gal.term}”…` : 'Finding references…');
         return setStatus('Loading more…');
     }
-
     if (!n) {
         return setStatus(gal.mode === 'search'
             ? `No photos found for “${gal.term}”. Try another word.`
@@ -350,6 +380,23 @@ function updateStatus() {
     setStatus(`${n} photos${where}${end}`);
 }
 
+function renderChips() {
+    const box = $('chips');
+    box.innerHTML = '';
+
+    const chip = (label, on, onClick) => {
+        const b = el('button', 'chip' + (on ? ' on' : ''), label);
+        b.type = 'button';
+        b.addEventListener('click', onClick);
+        box.append(b);
+    };
+
+    chip('Mix', gal.mode === 'feed', () => resetGallery(''));
+    chip('✦ Surprise me', false, () => resetGallery(pick(TOPICS)));
+    chip(`★ Saved (${loadSaved().length})`, gal.mode === 'saved', showSaved);
+    TOPICS.forEach(t => chip(t, gal.mode === 'search' && gal.term === t, () => resetGallery(t)));
+}
+
 function creditBar(p) {
     const c = el('figcaption', 'credit');
     c.append('Photo by ', link(`${p.profile}?${UTM}`, p.name), ' on ', link(`https://unsplash.com/?${UTM}`, 'Unsplash'));
@@ -358,6 +405,7 @@ function creditBar(p) {
 
 function renderGrid() {
     const grid = $('grid');
+    grid.dataset.size = density;
     grid.innerHTML = '';
 
     if (gal.busy && !gal.photos.length) {
@@ -378,17 +426,28 @@ function renderGrid() {
         open.append(img);
         open.addEventListener('click', () => openViewer(i));
 
-        tile.append(open, creditBar(p));
+        const star = el('button', 'star', isSaved(p.id) ? '★' : '☆');
+        star.type = 'button';
+        star.title = 'Save';
+        star.setAttribute('aria-label', 'Save photo');
+        star.addEventListener('click', e => {
+            e.stopPropagation();
+            toggleSaved(p);
+        });
+
+        tile.append(open, star, creditBar(p));
         grid.append(tile);
     });
 
-    $('more-btn').hidden = gal.exhausted;
+    $('more-btn').hidden = gal.exhausted || gal.mode === 'saved';
     $('more-btn').disabled = gal.busy;
+    $('density').textContent = density === 'large' ? 'Grid: large' : 'Grid: small';
+    renderChips();
     updateStatus();
 }
 
 // =====================================
-// FULL-SCREEN VIEWER
+// VIEWER
 // =====================================
 function openViewer(i) {
     viewerIndex = i;
@@ -408,7 +467,9 @@ function showViewerPhoto() {
     const credit = $('viewer-credit');
     credit.textContent = '';
     credit.append('Photo by ', link(`${p.profile}?${UTM}`, p.name), ' on ', link(`https://unsplash.com/?${UTM}`, 'Unsplash'));
+    credit.append(' · ', link(p.full, 'Full size'));
 
+    $('viewer-save').textContent = isSaved(p.id) ? '★ Saved' : '☆ Save';
     $('viewer-prev').disabled = viewerIndex === 0;
     $('viewer-next').disabled = viewerIndex >= gal.photos.length - 1;
 }
@@ -427,10 +488,12 @@ function stepViewer(delta) {
 }
 
 // =====================================
-// MARKDOWN FORMATTER
+// MARKDOWN AND MATH FORMATTER
 // =====================================
 const IMAGE_LINE = /^!\[([^\]]*)\]\((https?:\/\/[^\s)"]+)\)$/;
 const TABLE_SEPARATOR = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/;
+// $$display$$ or $inline$; a closing $ followed by a digit is not treated as maths, so prices are safe
+const MATH_RE = /\$\$(.+?)\$\$|\$([^\s$][^$\n]*?)\$(?!\d)/g;
 
 function escapeText(s) {
     return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -445,6 +508,15 @@ function imageFigure(alt, url) {
     return `<figure class="reply-figure"><img class="reply-img" src="${attr(url)}" alt="${attr(label)}" loading="lazy" referrerpolicy="no-referrer"><figcaption>${label} <span class="img-tag">external link</span></figcaption></figure>`;
 }
 
+function renderMath(expr, display) {
+    if (window.katex) {
+        try {
+            return window.katex.renderToString(expr, { throwOnError: false, displayMode: display });
+        } catch (e) { /* fall through to plain text */ }
+    }
+    return escapeText(display ? expr : `$${expr}$`);
+}
+
 function inlineMarkdown(text) {
     const stash = [];
     const hold = html => {
@@ -452,8 +524,15 @@ function inlineMarkdown(text) {
         return `\u0000${stash.length - 1}\u0000`;
     };
 
-    let out = escapeText(text);
-    out = out.replace(/`([^`]+)`/g, (_, code) => hold(`<code>${code}</code>`));
+    // Code first, so $ signs inside code are never treated as maths
+    let out = text.replace(/`([^`]+)`/g, (_, code) => hold(`<code>${escapeText(code)}</code>`));
+
+    // Maths is rendered from the raw text, then protected from further formatting
+    out = out.replace(MATH_RE, (_, display, inline) =>
+        hold(renderMath(display ?? inline, display !== undefined))
+    );
+
+    out = escapeText(out);
     out = out.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)"]+)\)/g, (_, alt, url) => hold(imageFigure(alt, url)));
     out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"]+)\)/g, (_, label, url) =>
         hold(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`));
@@ -645,7 +724,6 @@ function showPage(id) {
 }
 
 function buildNav() {
-    const nav = $('nav');
     const items = [
         { id: 'home', label: '🏠 Home' },
         { id: 'ai', label: '🤖 AI Assistant' },
@@ -659,14 +737,11 @@ function buildNav() {
         b.type = 'button';
         b.dataset.page = item.id;
         b.addEventListener('click', () => {
-            if (item.id === 'ai') {
-                showView('chat');
-                return;
-            }
+            if (item.id === 'ai') return showView('chat');
             showPage(item.id);
             setSide('g-side', WIDE.matches);
         });
-        nav.append(b);
+        $('nav').append(b);
     });
 }
 
@@ -760,10 +835,7 @@ function addMessageActions(wrap, message, index) {
     bar.append(actionButton('Copy response', 'copy', b => copyText(message.content, b)));
     bar.append(actionButton('Try again', 'regenerate', () => regenerate(index)));
     if (!message.error) {
-        bar.append(actionButton('Read aloud', 'speak', b => {
-            if (speakingButton === b) stopAloud();
-            else readAloud(message.content, b);
-        }));
+        bar.append(actionButton('Read aloud', 'speak', b => readAloud(message.content, b)));
     }
     wrap.append(bar);
 
@@ -943,6 +1015,7 @@ function buildSystemPrompt(s) {
     const formatting =
         'Format replies with Markdown when it helps: fenced code blocks labelled with the language, ' +
         'tables for comparisons, numbered lists for steps, and headings for long answers. ' +
+        'Write all maths in LaTeX: inline as $x^2$ and display on its own line as $$...$$. ' +
         'To show an image, write the Markdown image link on its own line, and write the description ' +
         'on the line directly below it with no blank line between them, so the text sits beside the image. ' +
         'Only use image links that start with https://.';
@@ -1187,53 +1260,60 @@ function exportCurrentChat() {
 }
 
 // =====================================
-// READ ALOUD AND VOICE INPUT
+// READ ALOUD (voice chosen once, started straight from the tap)
 // =====================================
+function speakableMath(s) {
+    return s.replace(/\$\$?([^$]+)\$\$?/g, (_, e) => ' ' + e
+        .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '$1 over $2')
+        .replace(/\\sqrt\{([^}]*)\}/g, 'square root of $1')
+        .replace(/\^2\b/g, ' squared')
+        .replace(/\^3\b/g, ' cubed')
+        .replace(/\\times|\\cdot/g, ' times ')
+        .replace(/\\pm/g, ' plus or minus ')
+        .replace(/\\neq/g, ' not equal to ')
+        .replace(/\\leq?/g, ' less than or equal to ')
+        .replace(/\\geq?/g, ' greater than or equal to ')
+        .replace(/[\\{}^_]/g, ' ')
+        .replace(/\s+/g, ' ') + ' ');
+}
+
 function plainText(md) {
-    return md.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+    return speakableMath(md.replace(/```[\s\S]*?```/g, ' '))
+        .replace(/[*_`#>]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+// Long text is split into short parts, since phones stop reading long utterances
+function speechChunks(text) {
+    const sentences = (text.match(/[^.!?;:]+[.!?;:]*\s*/g) || [text])
+        .flatMap(s => s.length > 180 ? s.match(/.{1,180}/g) : [s]);
+
+    const out = [];
+    let cur = '';
+    for (const s of sentences) {
+        if (cur && (cur + s).length > 180) {
+            out.push(cur.trim());
+            cur = '';
+        }
+        cur += s;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
 }
 
 function voiceLang(v) {
     return (v.lang || '').toLowerCase().replace('_', '-');
 }
 
-function chooseVoice() {
+function pickVoice() {
     if (!('speechSynthesis' in window)) return null;
     const voices = speechSynthesis.getVoices();
-    if (!voices.length) return null;
-
-    const online = navigator.onLine;
-    let pool = voices.filter(v => voiceLang(v).startsWith('en') && (online || v.localService));
-    if (!pool.length) pool = voices.filter(v => voiceLang(v).startsWith('en'));
-    if (!pool.length) return null;
-
-    const score = v => {
-        const name = (v.name || '').toLowerCase();
-        const lang = voiceLang(v);
-        let s = 0;
-        if (lang.startsWith('en-gb')) s += 200;
-        if (/british|united kingdom|uk english|\buk\b/.test(name)) s += 60;
-        if (/natural|neural|wavenet|premium|enhanced/.test(name)) s += 50;
-        if (/google/.test(name)) s += 40;
-        if (online && !v.localService) s += 30;
-        if (!online && v.localService) s += 30;
-        if (v.default) s += 5;
-        return s;
-    };
-
-    return pool.slice().sort((a, b) => score(b) - score(a))[0] || null;
-}
-
-function whenVoicesReady() {
-    return new Promise(resolve => {
-        if (!('speechSynthesis' in window) || speechSynthesis.getVoices().length) return resolve();
-        const done = () => {
-            clearTimeout(timer);
-            resolve();
-        };
-        const timer = setTimeout(done, 1500);
-        speechSynthesis.addEventListener('voiceschanged', done, { once: true });
-    });
+    const gb = voices.filter(v => voiceLang(v).startsWith('en-gb'));
+    const en = voices.filter(v => voiceLang(v).startsWith('en'));
+    const pool = gb.length ? gb : en;
+    const rank = v => (/natural|neural|google|premium|enhanced/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+    return pool.slice().sort((a, b) => rank(b) - rank(a))[0] || null;
 }
 
 function setSpeakButton(button, speaking) {
@@ -1250,38 +1330,41 @@ function resetSpeakButton() {
 }
 
 function stopAloud() {
-    speakSession++;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     resetSpeakButton();
 }
 
 function readAloud(markdown, button) {
     if (!('speechSynthesis' in window)) return;
-    stopAloud();
+    if (speakingButton === button) return stopAloud();
 
+    stopAloud();
     const text = plainText(markdown);
     if (!text) return;
 
-    const session = ++speakSession;
     speakingButton = button;
     setSpeakButton(button, true);
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = settings.speechRate;
-    utterance.pitch = 1;
-    utterance.onend = () => { if (session === speakSession) resetSpeakButton(); };
-    utterance.onerror = () => { if (session === speakSession) resetSpeakButton(); };
+    // Everything here runs synchronously inside the tap, so phones keep the chosen voice
+    const voice = voicePick || pickVoice();
+    const chunks = speechChunks(text);
 
-    whenVoicesReady().then(() => {
-        if (session !== speakSession) return;
-        const voice = chooseVoice();
+    chunks.forEach((chunk, i) => {
+        const u = new SpeechSynthesisUtterance(chunk);
+        u.rate = settings.speechRate;
+        u.pitch = 1;
         if (voice) {
-            utterance.voice = voice;
-            utterance.lang = voice.lang;
+            u.voice = voice;
+            u.lang = voice.lang;
         } else {
-            utterance.lang = 'en-GB';
+            u.lang = 'en-GB';
         }
-        speechSynthesis.speak(utterance);
+        const finish = () => {
+            if (i === chunks.length - 1 && speakingButton === button) resetSpeakButton();
+        };
+        u.onend = finish;
+        u.onerror = finish;
+        speechSynthesis.speak(u);
     });
 }
 
@@ -1362,7 +1445,7 @@ function readForm() {
         next[key] = field.type === 'checkbox' ? field.checked : field.value;
     }
 
-    next.provider = next.provider === 'groq' ? 'groq' : 'ollama';
+    next.provider = next.provider === 'ollama' ? 'ollama' : 'groq';
     next.groqKey = String(next.groqKey).trim();
     next.groqModel = String(next.groqModel).trim() || DEFAULT_SETTINGS.groqModel;
     next.groqReasoning = REASONING_LEVELS.includes(next.groqReasoning) ? next.groqReasoning : DEFAULT_SETTINGS.groqReasoning;
@@ -1439,7 +1522,7 @@ function closeSettings() {
 
 function saveSettings() {
     settings = readForm();
-    persistSettings();
+    writeStore(SETTINGS_KEY, settings);
     closeSettings();
     updateHeader();
 }
@@ -1469,15 +1552,25 @@ function bindEvents() {
         resetGallery($('search-input').value.trim());
     });
     $('more-btn').addEventListener('click', loadMore);
+    $('density').addEventListener('click', () => {
+        density = density === 'large' ? 'small' : 'large';
+        localStorage.setItem(DENSITY_KEY, density);
+        renderGrid();
+    });
 
     const sentinel = new IntersectionObserver(entries => {
         if (entries[0].isIntersecting && !$('page-home').hidden) loadMore();
     }, { root: $('page-home'), rootMargin: '400px' });
     sentinel.observe($('sentinel'));
 
+    // Viewer
     $('viewer-close').addEventListener('click', closeViewer);
     $('viewer-prev').addEventListener('click', () => stepViewer(-1));
     $('viewer-next').addEventListener('click', () => stepViewer(1));
+    $('viewer-save').addEventListener('click', () => {
+        const p = gal.photos[viewerIndex];
+        if (p) toggleSaved(p);
+    });
     $('viewer').addEventListener('click', e => {
         if (e.target === $('viewer') || e.target.classList.contains('viewer-figure')) closeViewer();
     });
@@ -1492,6 +1585,9 @@ function bindEvents() {
     });
     dom.exportChat.addEventListener('click', exportCurrentChat);
     dom.deleteChat.addEventListener('click', () => { if (activeChatId) deleteChat(activeChatId); });
+    document.querySelectorAll('[data-starter]').forEach(b =>
+        b.addEventListener('click', () => handleSubmit(b.dataset.starter))
+    );
 
     dom.form.addEventListener('submit', e => {
         e.preventDefault();
@@ -1564,6 +1660,12 @@ function init() {
     setupMic();
     bindEvents();
     purgeOldCache();
+
+    if ('speechSynthesis' in window) {
+        voicePick = pickVoice();
+        speechSynthesis.addEventListener('voiceschanged', () => { voicePick = pickVoice(); });
+    }
+
     showPage('home');
     showView('gallery');
     resetGallery('');
